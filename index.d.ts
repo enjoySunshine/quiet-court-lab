@@ -648,6 +648,7 @@ declare namespace Flatten {
     function matrix(a: number, b: number, c: number, d: number, tx: number, ty: number) : Matrix;
     function isWktString(wkt: string): boolean;
     function parseWKT(wkt: string): Point | Point[] | Multiline | Multiline[] | Polygon | null ;
+    function triangulate(polygon: Polygon): Segment[][];
 }
 
 declare namespace Flatten.ORIENTATION {

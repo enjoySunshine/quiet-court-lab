@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>天井灯带 · L 形地块三角片铺设</title>
+<style>
+  :root {
+    --bg: #0e1116;
+    --panel: #161b22;
+    --ink: #e6edf3;
+    --muted: #9aa7b4;
+    --line: #c9d4e0;
+    --strip: #f4b740;
+    --strip-edge: #fff3d6;
+    --hole: #05070a;
+    --good: #46d18b;
+    --bad: #ff6b6b;
+    --stake: #d7e3ef;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px;
+    background: radial-gradient(1200px 600px at 70% -10%, #1b2330, var(--bg));
+    color: var(--ink);
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; font-weight: 650; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 18px; }
+  .card {
+    background: var(--panel);
+    border: 1px solid #232b36;
+    border-radius: 14px;
+    padding: 18px;
+    box-shadow: 0 18px 40px rgba(0,0,0,.35);
+  }
+  svg { width: 100%; height: auto; display: block; background: #0a0d12; border-radius: 10px; }
+  .outer-boundary { fill: none; stroke: var(--line); stroke-width: 2.5; }
+  .hole { fill: var(--hole); stroke: #8fb0d8; stroke-width: 2; }
+  .strip { fill: var(--strip); fill-opacity: .92; stroke: var(--strip-edge); stroke-width: 1; }
+  .strip:hover { fill: #ffd479; }
+  .stake { fill: var(--stake); }
+  .stake-label { fill: var(--stake); font-size: 11px; }
+  .pt-good .dot { fill: var(--good); }
+  .pt-bad  .dot { fill: var(--bad); }
+  .pt-label { font-size: 11px; font-weight: 600; }
+  .pt-good .pt-label { fill: var(--good); }
+  .pt-bad  .pt-label { fill: var(--bad); }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 14px; font-size: 13px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .swatch { width: 13px; height: 13px; border-radius: 3px; display: inline-block; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 16px; }
+  .stat { background: #10151c; border: 1px solid #232b36; border-radius: 10px; padding: 12px 14px; }
+  .stat .k { color: var(--muted); font-size: 12px; }
+  .stat .v { font-size: 20px; font-weight: 650; margin-top: 3px; }
+  .checks { margin-top: 16px; font-size: 13px; line-height: 1.9; }
+  .ok { color: var(--good); }
+  .no { color: var(--bad); }
+  code { background: #0a0d12; padding: 1px 6px; border-radius: 5px; color: #ffd479; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>天井灯带 —— L 形地块三角片铺设</h1>
+  <div class="sub">外圈逆时针闭合；天井（三角洞）留白保持全黑；9 片灯带以细线分隔，顶点全部取自已钉好的桩。</div>
+  <div class="card">
+    <svg id="view" viewBox="0 0 1000 680" role="img" aria-label="L 形地块与三角灯带"></svg>
+    <div class="legend">
+      <span><i class="swatch" style="background:var(--strip)"></i>灯带三角片（可站人地面）</span>
+      <span><i class="swatch" style="background:var(--hole)"></i>天井留白（挖空，全黑）</span>
+      <span><i class="swatch" style="background:var(--good);border-radius:50%"></i>站人点（须被覆盖）</span>
+      <span><i class="swatch" style="background:var(--bad);border-radius:50%"></i>黑区/地块外点（不覆盖）</span>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="checks" id="checks"></div>
+  </div>
+</div>
+
+<script src="../dist/main.umd.js"></script>
+<script>
+(function () {
+  const F = window.floorSpanLab || window.Flatten;
+  const { Point, Polygon, ray_shoot, triangulate, INSIDE, OUTSIDE } = F;
+
+  // ---- Surveyed stakes (integers) ----
+  const outer = [[0,0],[10,0],[10,3],[6,3],[6,6],[0,6]]; // CCW
+  const hole  = [[2,1],[4,1],[3,2]];                       // unit courtyard
+  const standPoints = [[8,1],[1,1],[2,4],[5,5]];
+  const darkPoints  = [[3,1.2],[8,5]];
+
+  // ---- Build library polygon; hole face must be clockwise ----
+  const polygon = new Polygon();
+  polygon.addFace(outer.map(([x,y]) => new Point(x,y)));
+  polygon.addFace(hole.map(([x,y]) => new Point(x,y))).reverse();
+
+  const triangles = triangulate(polygon);
+
+  // ---- Geometry helpers for checks ----
+  const triArea = segs => {
+    const [a,b,c] = segs.map(s => s.start);
+    return Math.abs((b.x-a.x)*(c.y-a.y) - (c.x-a.x)*(b.y-a.y)) / 2;
+  };
+  const pointInTri = (pt, segs) => {
+    const [a,b,c] = segs.map(s => s.start);
+    const cross = (o,p,q) => (p.x-o.x)*(q.y-o.y) - (p.y-o.y)*(q.x-o.x);
+    const c1 = cross(a,b,pt), c2 = cross(b,c,pt), c3 = cross(c,a,pt);
+    const neg = c1<0 || c2<0 || c3<0, pos = c1>0 || c2>0 || c3>0;
+    return !(neg && pos);
+  };
+  const covered = pt => triangles.some(t => pointInTri(pt, t));
+
+  // ---- SVG projection (y flipped), with margin ----
+  const svg = document.getElementById('view');
+  const W = 1000, H = 680, M = 70;
+  const sx = x => M + x * 90;
+  const sy = y => H - M - y * 90;
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (name, attrs) => {
+    const n = document.createElementNS(NS, name);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    return n;
+  };
+  const pts = arr => arr.map(([x,y]) => `${sx(x)},${sy(y)}`).join(' ');
+
+  // Light strips first (so hole + boundary draw on top)
+  triangles.forEach((tri, i) => {
+    const coords = tri.map(s => s.start).map(p => [p.x, p.y]);
+    const p = el('polygon', { class: 'strip', points: pts(coords) });
+    p.appendChild(el('title')).textContent =
+      `第 ${i+1} 片 · 面积 ${triArea(tri).toFixed(2)} · ` +
+      coords.map(q => q.join(',')).join(' / ');
+    svg.appendChild(p);
+  });
+
+  // Courtyard hole: solid black, no strip lines cross it
+  svg.appendChild(el('polygon', { class: 'hole', points: pts(hole) }));
+
+  // Outer boundary as one closed line
+  svg.appendChild(el('polygon', { class: 'outer-boundary', points: pts(outer) }));
+
+  // Stakes
+  [...outer, ...hole].forEach(([x,y]) => {
+    svg.appendChild(el('circle', { class: 'stake', cx: sx(x), cy: sy(y), r: 3.2 }));
+    const t = el('text', { class: 'stake-label', x: sx(x)+6, y: sy(y)-6 });
+    t.textContent = `${x},${y}`;
+    svg.appendChild(t);
+  });
+
+  // Check points
+  function drawPoint([x,y], good, label) {
+    const g = el('g', { class: good ? 'pt-good' : 'pt-bad' });
+    g.appendChild(el('circle', { class: 'dot', cx: sx(x), cy: sy(y), r: 5.5 }));
+    const t = el('text', { class: 'pt-label', x: sx(x)+9, y: sy(y)+4 });
+    t.textContent = label;
+    g.appendChild(t);
+    svg.appendChild(g);
+  }
+  standPoints.forEach(p => drawPoint(p, true, `(${p.join(',')}) 站人`));
+  darkPoints.forEach(p => drawPoint(p, false, `(${p.join(',')})`));
+
+  // ---- Stats ----
+  const totalArea = triangles.reduce((s,t) => s + triArea(t), 0);
+  const island = [...polygon.faces].find(f => f.orientation() === -1);
+  const holeFace = [...polygon.faces].find(f => f.orientation() === 1);
+  const statData = [
+    ['外圈面积', island.area().toFixed(2)],
+    ['天井面积', holeFace.area().toFixed(2)],
+    ['可铺地面（48−1）', polygon.area().toFixed(2)],
+    ['三角片数量', String(triangles.length)],
+    ['片面积加总', totalArea.toFixed(3)],
+  ];
+  document.getElementById('stats').innerHTML = statData.map(([k,v]) =>
+    `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+
+  // ---- Acceptance checks ----
+  const tol = (a,b) => Math.abs(a-b) <= Math.max(1e-9, Math.abs(b)*1e-3);
+  const stakeSet = new Set([...outer,...hole].map(p => p.join(',')));
+  const onlyStakes = triangles.every(t => t.every(s =>
+    stakeSet.has(`${s.start.x},${s.start.y}`) && stakeSet.has(`${s.end.x},${s.end.y}`)));
+
+  let overlap = false;
+  for (let i=0;i<triangles.length;i++) for (let j=i+1;j<triangles.length;j++) {
+    const [a,b,c] = triangles[i].map(s=>s.start);
+    const cen = new Point((a.x+b.x+c.x)/3,(a.y+b.y+c.y)/3);
+    if (pointInTri(cen, triangles[j])) overlap = true;
+  }
+  const holeCenter = new Point(3, 4/3);
+
+  const checks = [
+    ['三角片恰好 9 片', triangles.length === 9],
+    ['片面积加总 = 47（与 48−1 相差 < 千分之一）', tol(totalArea, 47)],
+    ['所有顶点均为给定整数桩', onlyStakes],
+    ...standPoints.map(p => [`站人点 (${p.join(',')}) 至少被一片覆盖`, covered(new Point(p[0],p[1]))]),
+    ['天井点 (3,1.2) 落在留白、无片覆盖', !covered(new Point(3,1.2))],
+    ['缺角点 (8,5) 在地块外、无片覆盖', !covered(new Point(8,5)) && ray_shoot(polygon,new Point(8,5))===OUTSIDE],
+    ['没有任何一片进入天井内部', triangles.every(t => !pointInTri(holeCenter, t))],
+    ['片与片内部互不重叠', !overlap],
+    ['ray_shoot：天井中心为 OUTSIDE（洞）', ray_shoot(polygon, holeCenter) === OUTSIDE],
+  ];
+  document.getElementById('checks').innerHTML = checks.map(([txt, ok]) =>
+    `<div><span class="${ok ? 'ok' : 'no'}">${ok ? '✔' : '✘'}</span> ${txt}</div>`).join('');
+})();
+</script>
+</body>
+</html>
